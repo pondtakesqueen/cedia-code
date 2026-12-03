@@ -1631,7 +1631,30 @@ async function voiceCmd(argv: string[]): Promise<number> {
   return 0;
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+/**
+ * Ends `stream` and resolves once what was written to it has reached the OS. process.exit drops
+ * whatever stdout still holds, so a reader slower than the run (cedian's daemon reading
+ * stream-json) lost the rest of the run and got a cut last line. In Bun only end() waits for a
+ * pipe's reader: an empty write's callback and writableLength both say done too early
+ * (measured 2026-12-03). Bounded, so a reader that stopped reading cannot keep the process alive.
+ */
+export function endFlushed(stream: NodeJS.WriteStream, ms = 30_000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    try {
+      stream.end(() => { clearTimeout(timer); resolve(); });
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
+if (import.meta.main) {
+  const code = await main(process.argv.slice(2));
+  await Promise.all([endFlushed(process.stdout), endFlushed(process.stderr)]);
+  process.exit(code);
+}
 
 function teamsCmd(argv: string[]): number {
   const home = cediaHome();
