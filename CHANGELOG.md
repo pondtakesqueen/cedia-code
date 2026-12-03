@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `cedia complete --serve`: tab completion as one long-running process, so each suggestion skips starting cedia, reading the Keychain and opening a new connection
 - Fixed the end of a long answer being lost when another program reads cedia's output slowly, such as the desktop app
 - Added the `computer` tool (`--computer <socket>`): the agent can use apps on your Mac through a cua-driver the desktop starts, reading each window as text and acting in the background, only on apps you approve
 - Added images from MCP tools: a screenshot or computer-use server's pictures now reach the model instead of a "not shown" note

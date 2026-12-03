@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { basename, join, resolve } from 'node:path';
 import { storeAttachment } from './core/video.ts';
 import { complete, type Completion } from './core/editor/complete.ts';
+import { serveCompletions } from './core/editor/complete-serve.ts';
 import { inlineEdit, parseRange, type InlineEdit } from './core/editor/inline-edit.ts';
 import { parseArgs } from 'node:util';
 import { runHeadless } from './clients/headless/main.ts';
@@ -301,6 +302,8 @@ const USAGE = `usage: cedia [options]                 the TUI, at a terminal: ea
                                             the desktop's inline edit: the replacement for a range
        cedia complete --file <path> --at <line:col> [--stdin] [--model <ref>] [--json]
                                             the desktop's tab completion: the text to insert at a point
+       cedia complete --serve [--model <ref>] [--cwd <dir>]
+                                            the same as one process: a JSON line in per ask, one out per answer
        cedia usage [<file.jsonl>... | --thread <id> | --last <n> | --since <date|Nd>] [--all] [--json]
                                             spend by day, model and thread
        cedia failures [the same selection] [--json]
@@ -1182,15 +1185,26 @@ async function inlineEditCmd(argv: string[]): Promise<number> {
 async function completeCmd(argv: string[]): Promise<number> {
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, options: { file: { type: 'string' }, at: { type: 'string' }, stdin: { type: 'boolean' }, model: { type: 'string' }, cwd: { type: 'string' }, json: { type: 'boolean' } } });
+    parsed = parseArgs({ args: argv, options: { file: { type: 'string' }, at: { type: 'string' }, stdin: { type: 'boolean' }, model: { type: 'string' }, cwd: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' } } });
   } catch (e) {
     console.error(`cedia: ${(e as Error).message}`);
     return 2;
   }
   const { values } = parsed;
+  // --serve: one process for every ask, a JSON line each way (core/editor/complete-serve.ts).
+  if (values.serve) {
+    const cwd = resolve(values.cwd ?? process.cwd());
+    const { createInterface } = await import('node:readline');
+    await serveCompletions(createInterface({ input: process.stdin, crlfDelay: Infinity }), (line) => process.stdout.write(`${line}\n`), {
+      cwd,
+      model: (asked) => loadCompleteModel(asked ?? values.model),
+      complete: (opts) => complete(opts),
+    });
+    return 0;
+  }
   const range = values.at ? parseRange(`${values.at}-${values.at}`) : undefined;
   if (!values.file || !range) {
-    console.error('usage: cedia complete --file <path> --at <line:col> [--stdin] [--model <ref>] [--cwd <dir>] [--json]');
+    console.error('usage: cedia complete --file <path> --at <line:col> [--stdin] [--model <ref>] [--cwd <dir>] [--json] | --serve [--model <ref>] [--cwd <dir>]');
     return 2;
   }
   const cwd = resolve(values.cwd ?? process.cwd());

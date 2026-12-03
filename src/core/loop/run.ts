@@ -82,6 +82,9 @@ export type RunOptions = {
   // Shadow-git snapshots around every writing call; absent means changed files come from edit/write only.
   snapshots?: Snapshots;
   role?: string;
+  // The id the provider routes the requests by (its session header, its cache key); the log's own id when absent.
+  // Tab completion keeps one across its asks so they reach the backend whose cache holds their prefix.
+  routeId?: string;
   // Picks up from a session that stopped partway (the fallback after a spent quota). Its changed files count as
   // writes at the start of this run, so the done gate still wants a passing check after them.
   continues?: { sessionId: string; changed: string[] };
@@ -545,7 +548,7 @@ export async function runPrompt(opts: RunOptions, prompt: string): Promise<Headl
 
     const req0: WireRequest = {
       model,
-      sessionId: log.id,
+      sessionId: opts.routeId ?? log.id,
       system: header.system,
       tools: header.tools,
       messages: buildMessages(log.events),
