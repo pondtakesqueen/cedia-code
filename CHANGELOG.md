@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed the end of a long answer being lost when another program reads cedia's output slowly, such as the desktop app
 - Added the `computer` tool (`--computer <socket>`): the agent can use apps on your Mac through a cua-driver the desktop starts, reading each window as text and acting in the background, only on apps you approve
 - Added images from MCP tools: a screenshot or computer-use server's pictures now reach the model instead of a "not shown" note
 - Added `add_project` for desktop clients (`--desktop on`): the agent can ask you to add or create a project and carry the chat over to it, and nothing changes until you allow it

@@ -1631,7 +1631,18 @@ async function voiceCmd(argv: string[]): Promise<number> {
   return 0;
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+// Bun's process.exit drops what a pipe has not taken yet, and a write's callback does not wait for it: a slow
+// reader (cedian's daemon) lost the end of a long answer. Ending the stream does wait, and a reader that closes
+// its end lets it go at once.
+const flushed = (stream: NodeJS.WriteStream) => stream.isTTY ? Promise.resolve() : new Promise<void>((resolve) => {
+  stream.once('error', () => resolve());
+  stream.end(() => resolve());
+});
+if (import.meta.main) {
+  const code = await main(process.argv.slice(2));
+  await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
+  process.exit(code);
+}
 
 function teamsCmd(argv: string[]): number {
   const home = cediaHome();
