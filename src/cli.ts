@@ -166,6 +166,9 @@ const USAGE = `usage: cedia [options]                 the TUI, at a terminal: ea
                                hosts web_fetch may reach and loopback, widened by allow rules browser(<domain>)
       --browser-sites <hosts>  the only hosts the browser opens besides loopback (a.com,b.org, or none), in place of
                                the above: a desktop's per-project site allowlist
+      --computer <socket>      give the writer the computer tool on the owner's Mac apps, through a cua-driver
+                               listening on that unix socket; it drives only apps named in allow rules
+                               computer(<app>) (or computer for any), never terminals, keychains or settings
       --profile <name>         a named set of defaults under these flags: model, permission, tools, instructions
                                (settings profiles; built in: coordinator, which opens threads with open_thread).
                                A thread goes on with the profile it was opened with
@@ -422,6 +425,7 @@ export async function main(given: string[]): Promise<number> {
       'prompt-suggestions': { type: 'string' },
       browser: { type: 'string' },
       'browser-sites': { type: 'string' },
+      computer: { type: 'string' },
       'context-management': { type: 'string' },
       'streaming-tools': { type: 'boolean' },
       profile: { type: 'string' },
@@ -496,6 +500,7 @@ export async function main(given: string[]): Promise<number> {
     ...(values.creator ? { creator: values.creator } : {}),
     ...(values.browser ? { browser: values.browser } : {}),
     ...(values['browser-sites'] !== undefined ? { browserSites: values['browser-sites'] } : {}),
+    ...(values.computer ? { computer: values.computer } : {}),
     ...(values['context-management'] ? { 'context-management': values['context-management'] } : {}),
     ...(values['streaming-tools'] ? { streamingTools: true } : {}),
     ...(values.profile ? { profile: values.profile } : {}),

@@ -36,6 +36,7 @@ import { pluginTool } from '../tools/plugin.ts';
 import { teamTool } from '../tools/team.ts';
 import { TeamStore } from '../project/teams.ts';
 import { BROWSER_TOOL, browserAccess as browserAccessOf, browserSites, browserStub, browserTool } from '../tools/browser.ts';
+import { COMPUTER_TOOL, computerStub, computerTool } from '../tools/computer.ts';
 import { openThreadTool } from '../tools/open.ts';
 import { scheduleTool } from '../tools/schedule.ts';
 import { ScheduleStore, schedulesPath } from '../background/schedules.ts';
@@ -128,6 +129,9 @@ export type ThreadArgs = {
   browser?: string;
   // The only hosts the browser opens besides loopback ("a.com,b.org", or "none"): a desktop's per-project allowlist.
   browserSites?: string;
+  // A cua-driver's socket (core/tools/computer.ts): the writer gets the computer tool on the owner's apps. "off" or
+  // none: no computer use.
+  computer?: string;
   // Start no MCP server: core tools only, at core-tools cost. Evals use it; runs that need a server leave it off.
   noMcp?: boolean;
   // Execute tools as their tool_use blocks complete during the stream (overlaps with model generation).
@@ -508,6 +512,12 @@ export async function runThread(given: ThreadArgs, emit: (m: CoreMessage) => voi
   });
   const browserAccess = browserAccessOf(webAccess(policy.mode), browserRules, args.browserSites === undefined ? undefined : browserSites(args.browserSites));
   const browser = args.browser && args.browser !== 'off' ? browserTool(args.browser, browserAccess) : undefined;
+  // Apps the computer tool may drive: allow rules `computer` (any) and `computer(<app>)`.
+  const computerRules = policy.allow.flatMap((r) => {
+    const m = /^computer(?:\((.*)\))?$/.exec(r.trim());
+    return m ? [m[1]?.trim() || '*'] : [];
+  });
+  const computer = args.computer && args.computer !== 'off' ? computerTool(args.computer, computerRules) : undefined;
   // Started inside the run's try below, so they are closed however it ends.
   let mcp: McpServers | undefined;
   const readInstructions = () => instructionsBlock(loadInstructions(args.cwd));
@@ -637,7 +647,8 @@ export async function runThread(given: ThreadArgs, emit: (m: CoreMessage) => voi
     const mcpRead = [...mcpTools.filter((t) => t.effect === 'read'), ...callOf(deferred.filter((t) => t.effect === 'read'))];
     // A resumed session that had the browser keeps the tool when this run has none, and a call says so.
     const browserTools = browser ? [browser.tool] : header?.tools.some((d) => d.name === BROWSER_TOOL) ? [browserStub] : [];
-    const extra = [...(spawnOn ? [spawnHere] : []), ...((askMode !== 'off' || policy.plan) && store && threadId ? [policy.plan ? askTool : asker] : []), ...(todoOn && store && threadId ? [todoTool(store, threadId, runId)] : []), ...(desktopOn && store && threadId ? [projectTool({ cediaHome: cediaHome(), cwd: args.cwd })] : []), ...(jobsOn && !reviewer ? [jobTool(jobsDir(cediaHome(), projectKey(args.cwd)), threadId)] : []), ...(store && threadId ? [teamTool(new TeamStore(), threadId)] : []), ...(profile?.openThread && store && threadId ? [openThreadTool(store, threadId, opened, projectRoot(args.cwd), workspaceRoots())] : []), ...(profile?.schedule && store && threadId ? [scheduleTool(new ScheduleStore(schedulesPath(cediaHome(), projectKey(args.cwd))), threadId)] : []), ...(earlier.some((s) => s.id !== log.id) ? [recall] : []), ...(store && threadId && others ? threadTools(store, threadId) : []), ...(remember ? [remember] : []), ...(withSkill ? [skill] : []), ...(pluginT ? [pluginT] : []), webFetch, ...browserTools, ...mcpTools];
+    const computerTools = computer ? [computer.tool] : header?.tools.some((d) => d.name === COMPUTER_TOOL) ? [computerStub] : [];
+    const extra = [...(spawnOn ? [spawnHere] : []), ...((askMode !== 'off' || policy.plan) && store && threadId ? [policy.plan ? askTool : asker] : []), ...(todoOn && store && threadId ? [todoTool(store, threadId, runId)] : []), ...(desktopOn && store && threadId ? [projectTool({ cediaHome: cediaHome(), cwd: args.cwd })] : []), ...(jobsOn && !reviewer ? [jobTool(jobsDir(cediaHome(), projectKey(args.cwd)), threadId)] : []), ...(store && threadId ? [teamTool(new TeamStore(), threadId)] : []), ...(profile?.openThread && store && threadId ? [openThreadTool(store, threadId, opened, projectRoot(args.cwd), workspaceRoots())] : []), ...(profile?.schedule && store && threadId ? [scheduleTool(new ScheduleStore(schedulesPath(cediaHome(), projectKey(args.cwd))), threadId)] : []), ...(earlier.some((s) => s.id !== log.id) ? [recall] : []), ...(store && threadId && others ? threadTools(store, threadId) : []), ...(remember ? [remember] : []), ...(withSkill ? [skill] : []), ...(pluginT ? [pluginT] : []), webFetch, ...browserTools, ...computerTools, ...mcpTools];
     // The advisor and the classifier answer in one reply, with no tools, in a session of their own.
     const helper = kind === 'helper';
     let tools = profileTools(kind, {
@@ -1395,6 +1406,7 @@ export async function runThread(given: ThreadArgs, emit: (m: CoreMessage) => voi
     await diagnoser?.close();
     await mcp?.close();
     await browser?.close();
+    await computer?.close();
     await sandbox.close();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

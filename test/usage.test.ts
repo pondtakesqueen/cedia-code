@@ -186,7 +186,7 @@ describe('cedia usage', () => {
       writeFileSync(join(home, 'sessions', project, `s-${project}.jsonl`), events().map((e) => JSON.stringify(e)).join('\n'));
     }
     const env = { ...process.env, CEDIA_HOME: home };
-    const p = Bun.spawnSync([BIN, 'usage', '--all', '--since', '30d', '--json'], { env });
+    const p = Bun.spawnSync([BIN, 'usage', '--all', '--since', '2026-10-01', '--json'], { env });
     expect(p.exitCode).toBe(0);
     const r = JSON.parse(p.stdout.toString());
     expect(r.sessions).toBe(2);
