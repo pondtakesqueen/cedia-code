@@ -24,12 +24,26 @@ Reply with that text only, inside one <completion> block: no preamble, no explan
 // style, small enough that the model answers fast.
 const BEFORE_CHARS = 8_000;
 const AFTER_CHARS = 2_000;
+// Where the text before the cursor is cut, the cut moves in steps this long and lands at a line's start, so typing
+// at the cursor leaves the prompt's start the same bytes from one ask to the next and a provider's prefix cache
+// keeps serving it (a cut that followed the cursor char by char changed the first byte of the file every keystroke).
+const WINDOW_STEP = 2_000;
+
+// Where the shown text before the cursor at `at` starts.
+export function windowStart(text: string, at: number): number {
+  if (at <= BEFORE_CHARS) return 0;
+  const step = Math.floor((at - BEFORE_CHARS) / WINDOW_STEP) * WINDOW_STEP;
+  // A line longer than a step (minified code) is cut at the step itself.
+  const line = text.lastIndexOf('\n', step);
+  return line >= step - WINDOW_STEP ? line + 1 : step;
+}
+
 // A completion is a few lines; the cap keeps a model that runs on from making the person wait for it.
 const MAX_TOKENS = 256;
 
 // The file is the repository's text, so it goes in the frame.
 export function completePrompt(file: string, text: string, at: number): string {
-  const from = Math.max(0, at - BEFORE_CHARS);
+  const from = windowStart(text, at);
   const to = Math.min(text.length, at + AFTER_CHARS);
   const cut = from > 0 || to < text.length;
   return `Complete the code at the cursor in ${file}${cut ? ' (shown around the cursor only)' : ''}, marked <<<CURSOR>>>:
@@ -86,7 +100,8 @@ export function completionText(reply: string, after: string, before = ''): strin
 // The completion at one cursor. `text`: the file as the editor has it (unsaved changes included); read from disk
 // when none is given. A credential store is refused, secrets in the file are redacted before the model sees them,
 // and a reply that writes the placeholder is dropped.
-export async function complete(opts: { cwd: string; file: string; at: InlineEditPosition; model: string; text?: string; privacy?: string; signal?: AbortSignal; home?: string }): Promise<Completion> {
+// `routeId`: the provider's routing id for the ask (RunOptions.routeId); `cedia complete --serve` keeps one for all.
+export async function complete(opts: { cwd: string; file: string; at: InlineEditPosition; model: string; text?: string; privacy?: string; signal?: AbortSignal; home?: string; routeId?: string }): Promise<Completion> {
   const path = resolve(opts.cwd, opts.file);
   const shown = relative(opts.cwd, path);
   if (shown.startsWith('..') || isAbsolute(shown)) return { error: `${opts.file} is outside ${opts.cwd}` };
@@ -121,6 +136,7 @@ export async function complete(opts: { cwd: string; file: string; at: InlineEdit
     ...(effort ? { effort } : {}),
     ...(opts.privacy ? { privacy: opts.privacy } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.routeId ? { routeId: opts.routeId } : {}),
   });
   const ms = Math.round(performance.now() - started);
   // The answer is the one turn's text, whatever the loop asked for after it (to go on past the token cap, or for a

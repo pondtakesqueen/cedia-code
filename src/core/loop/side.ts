@@ -38,6 +38,8 @@ export type SideSession = {
   signal?: AbortSignal;
   // cedia's home for the session's log; the default home when absent.
   home?: string;
+  // What the provider routes the requests by (RunOptions.routeId); the session's id when absent.
+  routeId?: string;
   onEvent?: (e: SessionEvent) => void;
 };
 
@@ -75,6 +77,7 @@ export async function runSide(s: SideSession): Promise<HeadlessResult> {
       ...(s.maxTokens ? { maxTokens: s.maxTokens } : {}),
       ...(s.effort ? { effort: s.effort } : {}),
       ...(s.signal ? { signal: s.signal } : {}),
+      ...(s.routeId ? { routeId: s.routeId } : {}),
     },
     s.prompt,
   );

@@ -53,6 +53,7 @@ export type Capability =
   | 'media-route' // -p with images on a text-only code model runs on --media (default Haiku 5.5)
   | 'code-review' // cedia review --thread <id> --json (CodeReview): a read-only review of the thread's files, findings by file and line
   | 'complete' // cedia complete --file --at <line:col> [--stdin] --json (Completion): the text tab completion offers at the cursor
+  | 'complete.serve' // cedia complete --serve: the same as one process, a JSON line in per ask and one out per answer (core/editor/complete-serve.ts)
   | 'context' // cedia context [--thread <id>] --json (ContextBreakdown): what fills a session's context now, by part
   | 'threads.recap' // cedia threads recap <id> [--since <time|span>] --json (AwayRecap): what a thread did since then
   | 'desktop.projects' // -p --desktop on: the writer's add_project, a question whose request (ProjectRequest) the desktop carries out on Allow
@@ -65,7 +66,7 @@ export type VersionInfo = { name: 'cedia'; version: string; protocol: string; ca
 export const PROTOCOL = hash(schemaText as unknown as string);
 
 export function versionInfo(): VersionInfo {
-  const capabilities: Capability[] = ['stream-json', 'threads', 'threads.send', 'threads.unsend', 'threads.rate', 'evidence.check-thread', 'spawn', 'handoff', 'plan', 'review', 'ask', 'todo', 'creator', 'profiles', 'open_thread', 'schedules', 'worktree.newest-wins', 'spawn.best-of-n', 'models', 'permissions', 'commands', 'threads.fork', 'usage', 'threads.restore-json', 'images', 'browser', 'browser.sites', 'computer', 'cache-ttl', 'threads.rename', 'threads.delete', 'mcp.manage', 'settings.edit', 'commit', 'pr', 'threads.side', 'daemon', 'daemon.desktop-lock', 'threads.send-images', 'inline-edit', 'video', 'media-route', 'code-review', 'complete', 'context', 'threads.recap', 'threads.resume-cost', 'desktop.projects', 'threads.carry'];
+  const capabilities: Capability[] = ['stream-json', 'threads', 'threads.send', 'threads.unsend', 'threads.rate', 'evidence.check-thread', 'spawn', 'handoff', 'plan', 'review', 'ask', 'todo', 'creator', 'profiles', 'open_thread', 'schedules', 'worktree.newest-wins', 'spawn.best-of-n', 'models', 'permissions', 'commands', 'threads.fork', 'usage', 'threads.restore-json', 'images', 'browser', 'browser.sites', 'computer', 'cache-ttl', 'threads.rename', 'threads.delete', 'mcp.manage', 'settings.edit', 'commit', 'pr', 'threads.side', 'daemon', 'daemon.desktop-lock', 'threads.send-images', 'inline-edit', 'video', 'media-route', 'code-review', 'complete', 'complete.serve', 'context', 'threads.recap', 'threads.resume-cost', 'desktop.projects', 'threads.carry'];
   if (processKeychain()) capabilities.push('keychain');
   return { name: 'cedia', version: VERSION, protocol: PROTOCOL, capabilities };
 }
