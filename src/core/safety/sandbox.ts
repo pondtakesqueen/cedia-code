@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { secretPaths } from './secrets.ts';
-import { realExisting, strictlyInside } from '../fs-safety.ts';
+import { inside, realExisting, strictlyInside } from '../fs-safety.ts';
 
 // Where git looks for hooks in the repository holding `cwd`: core.hooksPath when set (`.husky`), otherwise
 // .git/hooks. Undefined outside a repository.
@@ -16,16 +16,21 @@ export function hooksDir(cwd: string): string | undefined {
   }
 }
 
-// A linked worktree's own git dir (index, HEAD, its logs) and the main repository's dir its commits go to, when
-// `cwd` is one (`git worktree add`, a desktop's thread in `.cedian/worktrees/<name>`); undefined in a checkout of
-// its own. Both live outside the worktree, in the main repository's .git.
-export function linkedGitDirs(cwd: string): { gitDir: string; common: string } | undefined {
+type LinkedGitDirs = { gitDir: string; common: string; gitFile: string };
+
+// Match Git's linked-worktree registration before granting writes outside cwd.
+function linkedGitDirs(cwd: string): LinkedGitDirs | undefined {
   try {
-    const r = Bun.spawnSync(['git', '-c', 'core.fsmonitor=false', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], { cwd, stdout: 'pipe', stderr: 'ignore' });
-    const [gitDir, common] = r.success ? r.stdout.toString().trim().split('\n') : [];
-    if (!gitDir || !common) return undefined;
-    const [g, c] = [dereference(gitDir), dereference(common)];
-    return g !== c ? { gitDir: g, common: c } : undefined;
+    const r = Bun.spawnSync(['git', '-c', 'core.fsmonitor=false', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'], { cwd, stdout: 'pipe', stderr: 'ignore' });
+    const [gitPath, commonPath, topPath] = r.success ? r.stdout.toString().trimEnd().split('\n') : [];
+    if (!gitPath || !commonPath || !topPath) return undefined;
+    const [gitDir, common, top] = [realpathSync(gitPath), realpathSync(commonPath), realpathSync(topPath)];
+    if (dirname(gitDir) !== join(common, 'worktrees') || !inside(top, cwd)) return undefined;
+    const gitFile = join(top, '.git');
+    const backlink = join(gitDir, 'gitdir');
+    if (!lstatSync(gitFile).isFile() || !lstatSync(backlink).isFile()) return undefined;
+    if (realpathSync(resolve(gitDir, readFileSync(backlink, 'utf8').trimEnd())) !== gitFile) return undefined;
+    return { gitDir, common, gitFile };
   } catch {
     return undefined; // no git
   }
@@ -81,7 +86,10 @@ export function sandboxConfig(cwd: string, allowedDomains: string[], cediaHome: 
   // and the objects, refs and reflogs its commits write in the main repository's .git. Never the main
   // repository's config or hooks (outside these, so denied), nor the worktree's own config.
   const linked = linkedGitDirs(root);
-  const gitWrites = linked ? [linked.gitDir, ...['objects', 'refs', 'logs', 'packed-refs', 'packed-refs.lock'].map((d) => join(linked.common, d))] : [];
+  const gitWrites = linked ? [
+    linked.gitDir,
+    ...['objects', 'refs', 'logs'].map(name => join(linked.common, name)).filter(path => realExisting(path) === path),
+  ] : [];
   return {
     network: { allowedDomains, deniedDomains: [] },
     filesystem: {
@@ -90,11 +98,12 @@ export function sandboxConfig(cwd: string, allowedDomains: string[], cediaHome: 
       // Files that run code outside the sandbox later (git hooks and config) or set cedia's own rules.
       // Only paths that exist: on Linux a deny on a missing path puts a placeholder in the workspace while the
       // sandbox is up. The permission policy keeps edit and write out of these paths either way.
-      // The worktree's config.worktree is denied even while missing (it is outside the workspace, so no placeholder
-      // shows there): git reads it once the repository turns on worktreeConfig, so a hooksPath written there would run.
       denyWrite: [
         ...[...new Set([join(root, '.git', 'hooks'), hooks ? dereference(hooks) : '', join(root, '.git', 'config'), join(root, '.cedia')])].filter((p) => p && existsSync(p)),
-        ...(linked ? [join(linked.gitDir, 'config.worktree')] : []),
+        ...(linked ? [
+          linked.gitFile, join(linked.common, 'config'), join(linked.common, 'hooks'),
+          ...['commondir', 'gitdir', 'config.worktree', 'config.worktree.lock'].map(name => join(linked.gitDir, name)),
+        ] : []),
       ],
     },
   };

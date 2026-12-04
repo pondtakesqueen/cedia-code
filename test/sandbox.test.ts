@@ -141,11 +141,21 @@ test('in a linked worktree the sandbox lets git stage and commit, and still keep
   git(main, 'worktree', 'add', '-q', '-b', 'fix', wt);
   const cfg = sandboxConfig(wt, [], join(main, 'nohome'));
   const common = join(main, '.git');
-  expect(cfg.filesystem.allowWrite).toEqual(expect.arrayContaining([wt, join(common, 'worktrees', 'fix'), join(common, 'objects'), join(common, 'refs'), join(common, 'logs')]));
+  const gitDir = join(common, 'worktrees', 'fix');
+  expect(cfg.filesystem.allowWrite).toEqual(expect.arrayContaining([wt, gitDir, join(common, 'objects'), join(common, 'refs'), join(common, 'logs')]));
   for (const kept of [common, join(common, 'config'), join(common, 'hooks')]) expect(cfg.filesystem.allowWrite).not.toContain(kept);
-  expect(cfg.filesystem.denyWrite).toContain(join(common, 'worktrees', 'fix', 'config.worktree'));
+  expect(cfg.filesystem.denyWrite).toContain(join(gitDir, 'config.worktree'));
   // A checkout of its own gets nothing past its working directory.
   expect(sandboxConfig(main, [], join(main, 'nohome')).filesystem.allowWrite).toEqual([main, tmpdir()]);
+  // A stopped or moved worktree can lose its registration until Git repairs it.
+  const backlink = join(gitDir, 'gitdir');
+  const registered = readFileSync(backlink);
+  rmSync(backlink);
+  try {
+    expect(sandboxConfig(wt, [], join(main, 'nohome')).filesystem.allowWrite).toEqual([wt, tmpdir()]);
+  } finally {
+    writeFileSync(backlink, registered);
+  }
 });
 
 // Runs wherever the OS sandbox is available; CI sets CEDIA_REQUIRE_SANDBOX=1 so a missing sandbox fails there.

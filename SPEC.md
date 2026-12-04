@@ -48,6 +48,7 @@ Research findings and source paths are in `research/NOTES.md`.
   A Claude Code step's session and notional cost stay in Claude Code; consumer plans may train on it unless "Help improve Claude" is off
 - **Sandbox**: `@anthropic-ai/sandbox-runtime` (bubblewrap on Linux, sandbox-exec on macOS) around every bash call: writes only in the working directory and temp dir, no reads of the credential stores (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.docker/config.json`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, `~/.kube/config`, cedia's home), network only to package registries plus `--allow-domain`/user settings.
   `--sandbox auto` (default) falls back to unsandboxed with a stderr note; `on` requires it.
+  In a registered linked Git worktree, bash may also stage and commit through that worktree's metadata and the repository's shared Git object, ref and log directories. Git configuration, hooks and the worktree's registration stay protected. Work sub-threads still use their isolated write scope.
   Bash never inherits keys, tokens or `CEDIA_*` env.
   Edit and write never touch `.git/` or `.cedia/`
 - **Permission**: cedia never stops to ask for permission: a denied call returns its reason to the model and the run goes on, so it can be left alone.
