@@ -131,7 +131,12 @@ export function defaultBranch(cwd: string, remote = 'origin'): string | undefine
 export function prBlocked(cwd: string): string | undefined {
   const branch = currentBranch(cwd);
   if (!branch) return 'HEAD is detached: check out a branch first';
-  if (branch === defaultBranch(cwd)) return `${branch} is the default branch: cedia never pushes to it. Start a branch first (git switch -c <name>)`;
+  const base = defaultBranch(cwd);
+  if (branch === base) return `${branch} is the default branch: cedia never pushes to it. Start a branch first (git switch -c <name>)`;
+  // A branch with nothing past its base would be pushed and then refused by gh ("could not find any commits"),
+  // leaving an empty branch on the remote: a thread's edits not committed yet look just like this.
+  const from = base ? [`origin/${base}`, base].find((r) => git(cwd, ['rev-parse', '--verify', '-q', r]).status === 0) : undefined;
+  if (from && git(cwd, ['rev-list', '--count', `${from}..HEAD`]).stdout?.trim() === '0') return `${branch} has no commits past ${base} yet: commit the changes first`;
   return undefined;
 }
 

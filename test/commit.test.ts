@@ -96,7 +96,14 @@ test('cedia commit drafts a message for the thread\'s files and commits only the
   expect(onMain.code).toBe(1);
   expect(JSON.parse(onMain.out)).toMatchObject({ branch: 'main', base: 'main', blocked: expect.stringContaining('main is the default branch') });
   expect(JSON.parse(run([], ['pr', '--json']).out).error).toContain('main is the default branch');
-  git(dir, 'switch', '-q', '-c', 'feature');
+  // A branch with nothing past the remote's main (a thread's edits not committed yet) pushes nothing.
+  git(dir, 'switch', '-q', '-c', 'empty', 'origin/main');
+  const empty = run([], ['pr', '--check', '--json']);
+  expect(empty.code).toBe(1);
+  expect(JSON.parse(empty.out)).toMatchObject({ branch: 'empty', base: 'main', blocked: 'empty has no commits past main yet: commit the changes first' });
+  expect(JSON.parse(run([], ['pr', '--json']).out).error).toContain('no commits past main');
+  expect(git(remote, 'rev-parse', '--verify', '-q', 'refs/heads/empty').status).not.toBe(0);
+  git(dir, 'switch', '-q', '-c', 'feature', 'main');
   expect(JSON.parse(run([], ['pr', '--check', '--json']).out)).toEqual({ branch: 'feature', base: 'main' });
   const gh = join(remote, 'gh');
   writeFileSync(gh, '#!/bin/sh\necho "Creating pull request"\necho "https://example.test/pr/1"\n');
