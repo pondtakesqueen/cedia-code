@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { secretPaths } from './secrets.ts';
@@ -77,7 +77,7 @@ export const sandboxGuarded = (rel: string) => MANDATORY_DENY.some((p) => rel ==
 
 export const NO_SANDBOX: Sandbox = { on: false, allowedDomains: [], placeholders: [], wrap: async (c) => c, within: () => async (c) => c, close: async () => {} };
 
-export function sandboxConfig(cwd: string, allowedDomains: string[], cediaHome: string, hooks = hooksDir(cwd)) {
+export function sandboxConfig(cwd: string, allowedDomains: string[], cediaHome: string, hooks = hooksDir(cwd), linked = linkedGitDirs(dereference(cwd))) {
   // By real path throughout: the sandbox matches paths as the kernel resolves them, so a boundary written
   // with a symlinked parent would not apply at the real location (Claude Code 2.1.309: macOS denyWrite globs
   // bypassed through a symlinked folder).
@@ -85,7 +85,6 @@ export function sandboxConfig(cwd: string, allowedDomains: string[], cediaHome: 
   // In a linked worktree the writer stages and commits as it does in a checkout of its own: its index and HEAD,
   // and the objects, refs and reflogs its commits write in the main repository's .git. Never the main
   // repository's config or hooks (outside these, so denied), nor the worktree's own config.
-  const linked = linkedGitDirs(root);
   const gitWrites = linked ? [
     linked.gitDir,
     ...['objects', 'refs', 'logs'].map(name => join(linked.common, name)).filter(path => realExisting(path) === path),
@@ -135,7 +134,18 @@ export async function openSandbox(
     if (dir && strictlyInside(cwd, dir)) mkdirSync(dir, { recursive: true });
   const missing = MANDATORY_DENY.map((p) => join(cwd, p)).filter((p) => !existsSync(p));
   try {
-    await manager.initialize(sandboxConfig(cwd, opts.allowedDomains, opts.cediaHome, hooks));
+    const linked = linkedGitDirs(dereference(cwd));
+    if (linked && process.platform === 'linux') {
+      // Bubblewrap mounts an unreadable placeholder on missing denyWrite paths.
+      // Git treats an unreadable config as fatal. An empty config has no settings
+      // and can be mounted read-only just like an existing one.
+      try {
+        writeFileSync(join(linked.gitDir, 'config.worktree'), '', { flag: 'wx', mode: 0o600 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+    }
+    await manager.initialize(sandboxConfig(cwd, opts.allowedDomains, opts.cediaHome, hooks, linked));
   } catch (e) {
     return fail((e as Error).message);
   }
