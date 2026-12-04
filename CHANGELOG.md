@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed the agent being unable to stage or commit in a git worktree (such as a desktop thread's) with the sandbox on: its index and the repository's objects and refs were outside what bash could write; the repository's config and hooks stay protected
 - Added `cedia complete --serve`: tab completion as one long-running process, so each suggestion skips starting cedia, reading the Keychain and opening a new connection
 - Fixed the end of a long answer being lost when another program reads cedia's output slowly, such as the desktop app
 - Added the `computer` tool (`--computer <socket>`): the agent can use apps on your Mac through a cua-driver the desktop starts, reading each window as text and acting in the background, only on apps you approve

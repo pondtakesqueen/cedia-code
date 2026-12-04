@@ -133,6 +133,21 @@ describe('bash environment and protected paths', () => {
   });
 });
 
+test('in a linked worktree the sandbox lets git stage and commit, and still keeps out config and hooks', () => {
+  const main = realpathSync(tmp('cedia-wt-main-'));
+  git(main, 'init', '-q', '-b', 'main');
+  git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'start');
+  const wt = join(main, '.cedian', 'worktrees', 'fix');
+  git(main, 'worktree', 'add', '-q', '-b', 'fix', wt);
+  const cfg = sandboxConfig(wt, [], join(main, 'nohome'));
+  const common = join(main, '.git');
+  expect(cfg.filesystem.allowWrite).toEqual(expect.arrayContaining([wt, join(common, 'worktrees', 'fix'), join(common, 'objects'), join(common, 'refs'), join(common, 'logs')]));
+  for (const kept of [common, join(common, 'config'), join(common, 'hooks')]) expect(cfg.filesystem.allowWrite).not.toContain(kept);
+  expect(cfg.filesystem.denyWrite).toContain(join(common, 'worktrees', 'fix', 'config.worktree'));
+  // A checkout of its own gets nothing past its working directory.
+  expect(sandboxConfig(main, [], join(main, 'nohome')).filesystem.allowWrite).toEqual([main, tmpdir()]);
+});
+
 // Runs wherever the OS sandbox is available; CI sets CEDIA_REQUIRE_SANDBOX=1 so a missing sandbox fails there.
 describe('OS sandbox', async () => {
   const cwd = tmp('cedia-sbx-');
