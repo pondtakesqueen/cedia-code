@@ -200,7 +200,13 @@ export async function openSandbox(
         }
       }
     }
-    await manager.initialize({ ...sandboxConfig(cwd, opts.allowedDomains, opts.cediaHome, hooks, linked), ...(bridge ? { bwrapPath: bridge.executable } : {}) });
+    const config = sandboxConfig(cwd, opts.allowedDomains, opts.cediaHome, hooks, linked);
+    if (bridge) {
+      // Keep every real mount target read-only, including the worktree's own logs, so a concurrent
+      // sandbox command cannot replace a target while Bubblewrap is attaching the private view.
+      config.filesystem.denyWrite.push(...bridge.mountPaths.map(path => ({ path, literal: true as const })));
+    }
+    await manager.initialize({ ...config, ...(bridge ? { bwrapPath: bridge.executable } : {}) });
   } catch (e) {
     bridge?.close();
     return fail((e as Error).message);

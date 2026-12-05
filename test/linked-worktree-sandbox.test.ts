@@ -72,8 +72,25 @@ test('the linked worktree sandbox protects hooks, config and refs outside its br
     expect((await run('git config --worktree cedia.test no')).exitCode).not.toBe(0);
     expect((await run(`printf test > "${join(main, '.git/hooks/cedia-test')}"`)).exitCode).not.toBe(0);
     expect(existsSync(join(main, '.git/hooks/cedia-test'))).toBe(false);
+    if (process.platform === 'linux') {
+      const settled = git(linked, 'rev-parse', 'HEAD');
+      const tree = git(linked, 'rev-parse', 'HEAD^{tree}');
+      const outside = git(linked, ...identity, 'commit-tree', tree, '-p', settled, '-m', 'concurrent commit');
+      const pending = run(`${commitLine} --allow-empty && touch .sandbox-ready && while [ ! -f .sandbox-continue ]; do sleep 0.02; done`);
+      try {
+        for (let i = 0; i < 150 && !existsSync(join(linked, '.sandbox-ready')); i++) await Bun.sleep(20);
+        expect(existsSync(join(linked, '.sandbox-ready'))).toBe(true);
+        git(linked, 'update-ref', 'refs/heads/topic/linked]', outside, settled);
+      } finally {
+        writeFileSync(join(linked, '.sandbox-continue'), '');
+      }
+      const raced = await pending;
+      expect(raced.exitCode).not.toBe(0);
+      expect(raced.text).toContain('changed before the sandbox commit could be published');
+      expect(git(linked, 'rev-parse', 'HEAD')).toBe(outside);
+    }
   } finally {
     await close?.();
     rmSync(scratch, { recursive: true });
   }
-});
+}, 12_000);

@@ -69,9 +69,13 @@ function readCandidate(root: string, ref: string): string {
 }
 
 export function openLinkedRefBridge(scope: LinkedRefScope, roots: string[], protectedPaths: string[]) {
-  const bwrap = Bun.which('bwrap');
-  const gitBinary = Bun.which('git');
-  if (!bwrap || !gitBinary || roots.some(root => inside(realPrefix(root), scope.common))) return;
+  const underRoot = (path: string) => roots.some(root => inside(realPrefix(root), path));
+  const bwrap = realExisting(Bun.which('bwrap') ?? '');
+  const gitBinary = realExisting(Bun.which('git') ?? '');
+  const commands = [bwrap, gitBinary];
+  if (!bwrap || !gitBinary || underRoot(scope.common) || commands.some(path => path && (
+    underRoot(path) || inside(scope.gitDir, path) || inside(join(scope.common, 'objects'), path)
+  ))) return;
   const git = (...args: string[]) => brokerGit(gitBinary, scope.cwd, args);
   const storage = git('config', '--get', 'extensions.refStorage').stdout?.trim();
   if (storage && storage !== 'files') return;
@@ -81,7 +85,7 @@ export function openLinkedRefBridge(scope: LinkedRefScope, roots: string[], prot
     { path: join(scope.gitDir, 'logs'), folder: 'worktree-logs' },
   ].filter(({ path }) => realExisting(path) === path);
   if (!mounts.some(({ folder }) => folder === 'refs') || mounts.some(({ path }) =>
-    roots.some(root => inside(realPrefix(root), path)) || protectedPaths.some(p => inside(path, realPrefix(p)) || inside(realPrefix(p), path)))) return;
+    underRoot(path) || protectedPaths.some(p => inside(path, realPrefix(p)) || inside(realPrefix(p), path)))) return;
 
   const scratch = mkdtempSync(join(scope.common, 'cedia-refs-'));
   const executable = join(scratch, 'bwrap');
@@ -98,6 +102,7 @@ export function openLinkedRefBridge(scope: LinkedRefScope, roots: string[], prot
   }
   return {
     executable,
+    mountPaths: mounts.map(({ path }) => path),
     close,
     prepare() {
       const currentBranch = () => git('symbolic-ref', '--quiet', '--no-recurse', 'HEAD').stdout?.trim();
