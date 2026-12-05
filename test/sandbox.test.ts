@@ -133,6 +133,35 @@ describe('bash environment and protected paths', () => {
   });
 });
 
+test('a linked worktree never inherits write access to the shared ref directories', () => {
+  const main = realpathSync(tmp('cedia-wt-main-'));
+  git(main, 'init', '-q', '-b', 'main');
+  git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'start');
+  const wt = join(main, '.cedian', 'worktrees', 'fix');
+  git(main, 'worktree', 'add', '-q', '-b', 'fix', wt);
+  const cfg = sandboxConfig(wt, [], join(main, 'nohome'));
+  const common = join(main, '.git');
+  const gitDir = join(common, 'worktrees', 'fix');
+  expect(cfg.filesystem.allowWrite).toEqual([wt, tmpdir()]);
+  expect(cfg.filesystem.denyWrite).toContainEqual({ path: common, literal: true });
+  expect(cfg.filesystem.denyWrite).toContainEqual({ path: join(gitDir, 'config.worktree'), literal: true });
+  // The configured directory is protected even before Git has any hooks there.
+  const customHooks = join(gitDir, 'custom-hooks');
+  git(main, 'config', 'core.hooksPath', customHooks);
+  expect(sandboxConfig(wt, [], join(main, 'nohome')).filesystem.denyWrite).toContainEqual({ path: customHooks, literal: true });
+  // A checkout of its own gets nothing past its working directory.
+  expect(sandboxConfig(main, [], join(main, 'nohome')).filesystem.allowWrite).toEqual([main, tmpdir()]);
+  // A stopped or moved worktree can lose its registration until Git repairs it.
+  const backlink = join(gitDir, 'gitdir');
+  const registered = readFileSync(backlink);
+  rmSync(backlink);
+  try {
+    expect(sandboxConfig(wt, [], join(main, 'nohome')).filesystem.allowWrite).toEqual([wt, tmpdir()]);
+  } finally {
+    writeFileSync(backlink, registered);
+  }
+});
+
 // Runs wherever the OS sandbox is available; CI sets CEDIA_REQUIRE_SANDBOX=1 so a missing sandbox fails there.
 describe('OS sandbox', async () => {
   const cwd = tmp('cedia-sbx-');
