@@ -133,7 +133,7 @@ describe('bash environment and protected paths', () => {
   });
 });
 
-test('in a linked worktree the sandbox lets git stage and commit, and still keeps out config and hooks', () => {
+test('a linked worktree never inherits write access to the shared ref directories', () => {
   const main = realpathSync(tmp('cedia-wt-main-'));
   git(main, 'init', '-q', '-b', 'main');
   git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'start');
@@ -142,9 +142,13 @@ test('in a linked worktree the sandbox lets git stage and commit, and still keep
   const cfg = sandboxConfig(wt, [], join(main, 'nohome'));
   const common = join(main, '.git');
   const gitDir = join(common, 'worktrees', 'fix');
-  expect(cfg.filesystem.allowWrite).toEqual(expect.arrayContaining([wt, gitDir, join(common, 'objects'), join(common, 'refs'), join(common, 'logs')]));
-  for (const kept of [common, join(common, 'config'), join(common, 'hooks')]) expect(cfg.filesystem.allowWrite).not.toContain(kept);
-  expect(cfg.filesystem.denyWrite).toContain(join(gitDir, 'config.worktree'));
+  expect(cfg.filesystem.allowWrite).toEqual([wt, tmpdir()]);
+  expect(cfg.filesystem.denyWrite).toContainEqual({ path: common, literal: true });
+  expect(cfg.filesystem.denyWrite).toContainEqual({ path: join(gitDir, 'config.worktree'), literal: true });
+  // The configured directory is protected even before Git has any hooks there.
+  const customHooks = join(gitDir, 'custom-hooks');
+  git(main, 'config', 'core.hooksPath', customHooks);
+  expect(sandboxConfig(wt, [], join(main, 'nohome')).filesystem.denyWrite).toContainEqual({ path: customHooks, literal: true });
   // A checkout of its own gets nothing past its working directory.
   expect(sandboxConfig(main, [], join(main, 'nohome')).filesystem.allowWrite).toEqual([main, tmpdir()]);
   // A stopped or moved worktree can lose its registration until Git repairs it.
