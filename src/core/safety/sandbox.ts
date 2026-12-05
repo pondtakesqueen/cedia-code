@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { secretPaths } from './secrets.ts';
 import { inside, realExisting, realPrefix, strictlyInside } from '../fs-safety.ts';
+import { openLinkedRefBridge } from './linked-refs.ts';
 
 // Where git looks for hooks in the repository holding `cwd`: core.hooksPath when set (`.husky`), otherwise
 // .git/hooks. Undefined outside a repository.
@@ -71,12 +72,16 @@ function linkedGitDirs(cwd: string): LinkedGitDirs | undefined {
 export type SandboxSetting = 'auto' | 'on' | 'off';
 export const SANDBOX_SETTINGS: SandboxSetting[] = ['auto', 'on', 'off'];
 
+export type SandboxWrap = ((command: string) => Promise<string>) & {
+  prepareCommit?: () => { env: Record<string, string>; finish(publish: boolean): void } | undefined;
+};
+
 export type Sandbox = {
   on: boolean;
   allowedDomains: string[];
   // Paths the sandbox mounts placeholders on while it is up; snapshots must not count them as changes.
   placeholders: string[];
-  wrap(command: string): Promise<string>;
+  wrap: SandboxWrap;
   // The same sandbox with writes held to `dir` (and the sandbox's own $TMPDIR): for a work sub-thread in a
   // worktree, which must not write the parent's files, the other worktrees or its own directory's place.
   within(dir: string): (command: string) => Promise<string>;
@@ -142,6 +147,7 @@ export function sandboxConfig(cwd: string, allowedDomains: string[], cediaHome: 
         ...coveredRefs.map(path => literal(realPrefix(path))),
         ...(linked ? [
           linked.gitFile, join(linked.common, 'config'), join(linked.common, 'hooks'),
+          join(linked.common, 'objects', 'info'),
           ...['commondir', 'gitdir', 'config.worktree', 'config.worktree.lock'].map(name => join(linked.gitDir, name)),
         ].map(literal) : []),
       ],
@@ -174,6 +180,7 @@ export async function openSandbox(
   for (const dir of [hooks, existsSync(join(cwd, '.git')) && statSync(join(cwd, '.git')).isDirectory() ? join(cwd, '.git', 'hooks') : undefined])
     if (dir && strictlyInside(cwd, dir)) mkdirSync(dir, { recursive: true });
   const missing = MANDATORY_DENY.map((p) => join(cwd, p)).filter((p) => !existsSync(p));
+  let bridge: ReturnType<typeof openLinkedRefBridge>;
   try {
     const linked = linkedGitDirs(dereference(cwd));
     if (linked && process.platform === 'linux') {
@@ -185,17 +192,27 @@ export async function openSandbox(
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
+      if (linked.branchRef) {
+        try {
+          bridge = openLinkedRefBridge({ cwd, ...linked, ref: linked.branchRef }, [cwd, tmpdir()], [...secretPaths(opts.cediaHome), ...(hooks ? [hooks] : [])]);
+        } catch {
+          // Even when a temporary view cannot be created, keep real shared refs read-only.
+        }
+      }
     }
-    await manager.initialize(sandboxConfig(cwd, opts.allowedDomains, opts.cediaHome, hooks, linked));
+    await manager.initialize({ ...sandboxConfig(cwd, opts.allowedDomains, opts.cediaHome, hooks, linked), ...(bridge ? { bwrapPath: bridge.executable } : {}) });
   } catch (e) {
+    bridge?.close();
     return fail((e as Error).message);
   }
+  const wrap: SandboxWrap = (command) => manager.wrapWithSandbox(command);
+  if (bridge) wrap.prepareCommit = bridge.prepare;
   return {
     sandbox: {
       on: true,
       allowedDomains: opts.allowedDomains,
       placeholders: missing,
-      wrap: (command) => manager.wrapWithSandbox(command),
+      wrap,
       within: (dir) => {
         // By its real path: the sandbox matches paths as the kernel resolves them (macOS's temp dir is behind a
         // symlink). Its .git file names the git dir that git there uses, hooks and all.
@@ -203,7 +220,9 @@ export async function openSandbox(
         const filesystem = { denyRead: secretPaths(opts.cediaHome), allowWrite: [real], denyWrite: [join(real, '.git')].filter((p) => existsSync(p)) };
         return (command) => manager.wrapWithSandbox(command, undefined, { filesystem });
       },
-      close: () => manager.reset(),
+      close: async () => {
+        try { await manager.reset(); } finally { bridge?.close(); }
+      },
     },
   };
 }

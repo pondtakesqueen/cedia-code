@@ -35,6 +35,7 @@ test('the linked worktree sandbox protects hooks, config and refs outside its br
     expect(cfg.filesystem.denyWrite).toContainEqual({ path: join(linked, '.git'), literal: true });
     expect(cfg.filesystem.denyWrite).toContainEqual({ path: customHooks, literal: true });
     writeFileSync(join(linked, 'note.txt'), 'linked change\n');
+    if (process.platform === 'linux') git(main, 'pack-refs', '--all');
 
     const { sandbox } = await openSandbox(linked, process.env.CEDIA_REQUIRE_SANDBOX ? 'on' : 'auto', {
       allowedDomains: [], cediaHome: join(scratch, 'cedia'),
@@ -46,18 +47,15 @@ test('the linked worktree sandbox protects hooks, config and refs outside its br
     });
     const stage = await run('git add note.txt');
     expect(stage.exitCode, stage.text).toBe(0);
-    const commit = await run(`git ${identity.join(' ')} commit -qm linked-change`);
-    if (process.platform === 'darwin') {
-      expect(commit.exitCode, commit.text).toBe(0);
-      expect(git(linked, 'show', 'HEAD:note.txt')).toBe('linked change');
-    } else {
-      expect(commit.exitCode, commit.text).not.toBe(0);
-      expect(commit.text).toContain('refs/heads/topic/linked]');
-      expect(git(linked, 'rev-parse', 'HEAD')).toBe(startingHead);
-      expect(git(linked, 'show', ':note.txt')).toBe('linked change');
-    }
+    const commitLine = `git ${identity.join(' ')} commit -qm linked-change`;
+    const commit = await run(process.platform === 'linux'
+      ? `git branch sandbox-view-only && ${commitLine}` : commitLine);
+    expect(commit.exitCode, commit.text).toBe(0);
+    expect(git(linked, 'show', 'HEAD:note.txt')).toBe('linked change');
     expect(git(main, 'rev-parse', 'HEAD')).toBe(startingHead);
     expect(git(sibling, 'rev-parse', 'HEAD')).toBe(startingHead);
+    expect(git(main, 'branch', '--list', 'sandbox-view-only')).toBe('');
+    expect(git(linked, 'reflog', '--format=%H', 'HEAD').split('\n').filter(oid => oid === git(linked, 'rev-parse', 'HEAD'))).toHaveLength(1);
     const refGrants = ['refs/[h]eads/topic/linked]', 'logs/refs/[h]eads/topic/linked]']
       .flatMap(ref => [join(main, '.git', ref), join(main, '.git', `${ref}.lock`)]);
     const sharedWrites = cfg.filesystem.allowWrite.map(entry => typeof entry === 'string' ? entry : entry.path)
