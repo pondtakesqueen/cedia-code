@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bashTool } from '../src/core/tools/bash.ts';
+import { bashTool, worktreeGitNote } from '../src/core/tools/bash.ts';
 import { checkReadOnly } from '../src/core/safety/shell.ts';
 
 describe('read-only bash policy', () => {
@@ -171,5 +171,19 @@ describe('running a command', () => {
     expect(await run('exit 3')).toMatchObject({ isError: true, exitCode: 3 });
     expect((await run('printf a; printf b >&2')).text).toBe('a\n[stderr]\nb\n[exit 0]');
     expect(existsSync(cwd)).toBe(true);
+  });
+});
+
+describe('sandboxed git in a linked worktree', () => {
+  const lockDenied = "fatal: Unable to create '/repo/.git/worktrees/t-1/index.lock': Operation not permitted";
+  test('a git write refused by the sandbox points at the Commit step', () => {
+    expect(worktreeGitNote('git add -A && git commit -m x', 128, lockDenied, true)).toContain('Commit step');
+    expect(worktreeGitNote('git commit -am x', 1, "error: cannot lock ref 'refs/heads/t-1': Unable to create '/repo/.git/refs/heads/t-1.lock': Read-only file system", true)).toContain('Commit step');
+  });
+  test('says nothing outside the sandbox, on success, or for other failures', () => {
+    expect(worktreeGitNote('git commit -m x', 128, lockDenied, false)).toBe('');
+    expect(worktreeGitNote('git commit -m x', 0, lockDenied, true)).toBe('');
+    expect(worktreeGitNote('git commit -m x', 1, 'nothing to commit, working tree clean', true)).toBe('');
+    expect(worktreeGitNote('touch /etc/x', 1, "touch: /etc/x: Operation not permitted", true)).toBe('');
   });
 });

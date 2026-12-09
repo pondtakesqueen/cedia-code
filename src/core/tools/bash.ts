@@ -23,6 +23,16 @@ export function scrubbedEnv(env: Record<string, string | undefined> = process.en
 // is always cedia: the commands are cedia's, even when cedia itself runs under another agent.
 export const commandEnv = (env: Record<string, string | undefined> = process.env): Record<string, string> => ({ PYTHONDONTWRITEBYTECODE: '1', ...scrubbedEnv(env), AI_AGENT: 'cedia' });
 
+// In a linked worktree, git keeps the index, refs and objects in the main repository's .git, which the sandbox
+// keeps read-only: giving bash those writes would let a command rewrite objects the main checkout uses (audit
+// 2026-12-09, reverted #265). A git write refused there says where the commit happens instead, so the run does
+// not keep retrying or reach for --no-verify.
+const GIT_WRITE_DENIED = /\.git\/(worktrees\/[^\s'"]+\/|refs\/|objects\/|logs\/)\S*['"]?:? ?(Operation not permitted|Read-only file system|Permission denied)/;
+export const worktreeGitNote = (command: string, code: number, output: string, sandboxed: boolean) =>
+  sandboxed && code !== 0 && /(^|[|&;(\s])git\s/.test(command) && GIT_WRITE_DENIED.test(output)
+    ? '\n[the sandbox keeps a linked worktree\'s shared Git data read-only, so git cannot stage or commit here. Leave the changes uncommitted and say so: the app\'s Commit step commits them outside the sandbox]'
+    : '';
+
 const PIPE_GRACE_MS = 500;
 
 // Reads a pipe as it fills, so what arrived is there to return even when the pipe never closes.
@@ -112,7 +122,7 @@ export const bashTool: ToolSpec = {
       process.kill(-proc.pid, 0);
       lingering = true;
     } catch {}
-    const full = `${text}\n[exit ${code}${stopped ? `, ${stopped}` : ''}]${lingering ? ' (background jobs of this command are still running)' : ''}${slowGrepNote(command, Date.now() - started)}`;
+    const full = `${text}\n[exit ${code}${stopped ? `, ${stopped}` : ''}]${lingering ? ' (background jobs of this command are still running)' : ''}${slowGrepNote(command, Date.now() - started)}${worktreeGitNote(command, code, text, !!ctx.wrap)}`;
     // A long output goes to a file whole, so the lines in the middle (often the failing test) are still there.
     const path = full.length > MAX_SHELL_OUTPUT_CHARS ? ctx.spill?.(full) : undefined;
     // A long check's failures ride the result instead of its head and tail, so the fix sees them first.
