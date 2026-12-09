@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed staging and committing to the checked-out branch of a linked Git worktree with the sandbox on. On Linux, commits advance the branch only when its tip can fast-forward. Git hooks and other branches stay protected.
+- Removed staging and committing in a linked Git worktree with the sandbox on: it let sandboxed commands rewrite Git objects the main checkout uses. A git write the sandbox refuses there now says to leave the changes for the app's Commit step
 - Fixed `cedia pr` pushing a branch with no commits past the default branch and then failing in `gh pr create`: it now says to commit first and pushes nothing
 - Added `cedia complete --serve`: tab completion as one long-running process, so each suggestion skips starting cedia, reading the Keychain and opening a new connection
 - Fixed the end of a long answer being lost when another program reads cedia's output slowly, such as the desktop app
