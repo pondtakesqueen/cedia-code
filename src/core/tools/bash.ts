@@ -1,7 +1,7 @@
 import { clip, MAX_SHELL_OUTPUT_CHARS, preview, type ToolSpec } from './registry.ts';
 import { summarizeTestFailures } from './testfail.ts';
 import { SECRET_ENV } from '../safety/secrets.ts';
-import { checkReadOnly, simpleCommands } from '../safety/shell.ts';
+import { checkReadOnly } from '../safety/shell.ts';
 
 // Commands never see cedia's own credentials: provider keys and anything that looks like a secret stay out.
 // Shell startup files stay out too: bash is spawned --noprofile --norc, and the variables that would point it
@@ -22,14 +22,6 @@ export function scrubbedEnv(env: Record<string, string | undefined> = process.en
 // the user's own environment already says. AI_AGENT names the caller for tools that print less to an agent, and
 // is always cedia: the commands are cedia's, even when cedia itself runs under another agent.
 export const commandEnv = (env: Record<string, string | undefined> = process.env): Record<string, string> => ({ PYTHONDONTWRITEBYTECODE: '1', ...scrubbedEnv(env), AI_AGENT: 'cedia' });
-
-function hasGitCommit(command: string): boolean {
-  return simpleCommands(command)?.some(([program, ...args]) => {
-    if (program?.split('/').at(-1) !== 'git') return false;
-    while ((args[0] === '-c' || args[0] === '-C') && args.length > 1) args = args.slice(2);
-    return args[0] === 'commit';
-  }) ?? false;
-}
 
 const PIPE_GRACE_MS = 500;
 
@@ -84,18 +76,11 @@ export const bashTool: ToolSpec = {
     const asked = Number(input.timeout_ms);
     const timeout = Math.min(Number.isFinite(asked) && asked > 0 ? asked : 120_000, 600_000);
     const script = ctx.wrap ? await ctx.wrap(command) : command;
-    const commit = ctx.wrap?.prepareCommit && hasGitCommit(command) ? ctx.wrap.prepareCommit() : undefined;
     // Its own process group, so a timeout or an abort ends what the command started too, not only bash.
     const started = Date.now();
     // --noprofile --norc (with BASH_ENV/ENV/ZDOTDIR scrubbed above): no startup file runs, inside the
     // sandbox or out, so a planted one cannot run code before the command.
-    let proc;
-    try {
-      proc = Bun.spawn(['bash', '--noprofile', '--norc', '-c', script], { cwd: ctx.cwd, env: { ...commandEnv(), ...commit?.env }, stdout: 'pipe', stderr: 'pipe', stdin: 'ignore', detached: true });
-    } catch (error) {
-      commit?.finish(false);
-      throw error;
-    }
+    const proc = Bun.spawn(['bash', '--noprofile', '--norc', '-c', script], { cwd: ctx.cwd, env: commandEnv(), stdout: 'pipe', stderr: 'pipe', stdin: 'ignore', detached: true });
     let stopped = '';
     const kill = (why: string) => () => {
       stopped ||= why;
@@ -111,21 +96,14 @@ export const bashTool: ToolSpec = {
     const timer = setTimeout(kill(`timed out after ${timeout} ms`), timeout);
     const out = drain(proc.stdout);
     const err = drain(proc.stderr);
-    let code = await proc.exited;
+    const code = await proc.exited;
     clearTimeout(timer);
     ctx.signal.removeEventListener('abort', onAbort);
     // A background job the command left running (`server &`) keeps the pipes open after bash exits: wait a
     // moment for the output, then return without it rather than wait for the job.
     await Promise.race([Promise.all([out.done, err.done]), Bun.sleep(PIPE_GRACE_MS)]);
     const [o, e] = [out.stop(), err.stop()];
-    let publishError = '';
-    try {
-      commit?.finish(code === 0 && !ctx.signal.aborted);
-    } catch (error) {
-      code = 1;
-      publishError = (error as Error).message;
-    }
-    const text = [o, e && `[stderr]\n${e}`, publishError].filter(Boolean).join('\n') || '(no output)';
+    const text = [o, e && `[stderr]\n${e}`].filter(Boolean).join('\n') || '(no output)';
     // A group that outlives its bash (a `&` job, nohup) is left running — killing it would end servers the
     // run started on purpose — so the result says so instead, and the model can jobs or kill it itself.
     // Recording it for `cedia agents` would need the thread, which tools never see: deferred.
