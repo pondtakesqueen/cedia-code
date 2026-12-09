@@ -1,4 +1,5 @@
 import type { JsonObject, Question, ToolDef, ToolEffect, ToolOutput } from '../types.ts';
+import type { SandboxWrap } from '../safety/sandbox.ts';
 
 // The policy judges paths with toolPath and the file tools open them with it, so the two can never mean different
 // files. It lives with the other path facts (core/fs-safety.ts); the tools take it from here.
@@ -10,7 +11,7 @@ export { toolPath } from '../fs-safety.ts';
 export type ToolCtx = {
   cwd: string;
   signal: AbortSignal;
-  wrap?: (command: string) => Promise<string>;
+  wrap?: SandboxWrap;
   spill?: (text: string) => string | undefined;
   diagnose?: (file: string, signal?: AbortSignal) => Promise<string | undefined>;
   // For a call that runs beside others (`isolated`): the part of it that writes the working directory, run one at
