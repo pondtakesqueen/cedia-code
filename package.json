@@ -10,18 +10,18 @@
     "build:release": "bun scripts/build-release.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.4.3",
-    "@types/react": "^19.3.0",
-    "@xterm/headless": "5.5.0",
-    "ts-json-schema-generator": "2.4.0",
-    "typescript": "7.0.2"
+    "@types/bun": "1.5.0",
+    "@types/react": "^19.3.4",
+    "@xterm/headless": "6.0.0",
+    "ts-json-schema-generator": "3.0.0",
+    "typescript": "7.1.2"
   },
   "dependencies": {
-    "@anthropic-ai/sandbox-runtime": "0.0.81",
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
     "@mariozechner/pi-tui": "0.73.1",
     "ink": "^8.0.0",
     "react": "^19.3.1",
-    "react-devtools-core": "^8.0.0"
+    "react-devtools-core": "^8.0.1"
   },
   "patchedDependencies": {
     "ink@8.0.0": "patches/ink@8.0.0.patch"
